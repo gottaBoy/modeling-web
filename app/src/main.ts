@@ -13,6 +13,7 @@ const nativeEnvironment = (
       nativeModelApp?: string;
       nativeModelingSystemId?: string;
       nativeDevelopmentCenterId?: string;
+      requireOrganizationContext?: boolean;
       enableMqtt?: unknown;
     };
   }
@@ -25,6 +26,10 @@ const nativeAppCode =
 const nativeMqttOverride = nativeAppCode ? nativeEnvironment?.enableMqtt : undefined;
 if (nativeMqttOverride !== undefined && typeof nativeMqttOverride !== 'boolean') {
   throw new Error('Invalid native enableMqtt: an explicit boolean is required');
+}
+
+if (nativeEnvironment?.nativeModelApp === 'Central') {
+  nativeEnvironment.requireOrganizationContext = true;
 }
 
 if (nativeModelApp === 'ModelDesign' && !window.location.hash) {

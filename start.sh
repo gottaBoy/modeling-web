@@ -46,10 +46,15 @@ fi
 
 if [ -n "${NATIVE_MODEL_APP:-}" ]; then
   cp /opt/aibiz/nginx-native.conf /etc/nginx/conf.d/nginx.conf
+  case "$NATIVE_MODEL_APP" in
+    Central) native_appdata_upstream='$native_auth' ;;
+    ModelDesign) native_appdata_upstream='$native_uaa' ;;
+  esac
   sed -i \
     -e "s#nativeappcode#${APPCODE}#g" \
     -e "s#nativeapicode#${APICODE}#g" \
     -e "s#nativeappmodel#${NATIVE_MODEL_APP}#g" \
+    -e "s#nativeappdataupstream#${native_appdata_upstream}#g" \
     -e "s#http://ibiz-ebsx-allinone:30000#http://${NATIVE_PLATFORM_HOST:-ibiz-ebsx-allinone}:30000#g" \
     /etc/nginx/conf.d/nginx.conf
 elif [ -f /opt/aibiz/nginx-local.conf ]; then

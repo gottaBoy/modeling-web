@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import ts from 'typescript';
+import { describe, expect, it, vi } from 'vitest';
 import {
-  DEFAULT_DEVELOPMENT_CENTER_ID,
   nativeCentralStartupUrl,
   resolveNativeDevelopmentCenter,
 } from '../src/native-development-center';
@@ -9,11 +9,9 @@ import {
 const entry = 'http://127.0.0.1:32478/central/?language=en&retained=value';
 
 describe('native Central development-center configuration', () => {
-  it('retains the existing demo default only when no override is supplied', () => {
-    expect(DEFAULT_DEVELOPMENT_CENTER_ID).toBe('demo');
-    expect(resolveNativeDevelopmentCenter(undefined)).toBe('demo');
-    expect(resolveNativeDevelopmentCenter('')).toBe('demo');
-    expect(nativeCentralStartupUrl(entry, undefined)).toContain('/psdevcenterid=demo/');
+  it.each([undefined, ''])('leaves the native default navigation available without a configured center: %j', center => {
+    expect(resolveNativeDevelopmentCenter(center)).toBeUndefined();
+    expect(nativeCentralStartupUrl(entry, center)).toBeUndefined();
   });
 
   it.each([
@@ -69,4 +67,105 @@ describe('native Central development-center configuration', () => {
     expect(main).toContain("if (nativeModelApp === 'ModelDesign' && !window.location.hash)");
     expect(main).toContain('resolveNativeModelingRoot(nativeEnvironment?.nativeModelingSystemId)');
   });
+});
+
+function startHost(environment: Record<string, unknown>, hash = '') {
+  const source = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
+  const compiled = ts.transpileModule(source, {
+    compilerOptions: {
+      target: ts.ScriptTarget.ES2022,
+      module: ts.ModuleKind.CommonJS,
+    },
+  }).outputText;
+  const snapshots: Record<string, unknown>[] = [];
+  const runApp = vi.fn(async () => {
+    snapshots.push({ ...environment });
+  });
+  const replace = vi.fn();
+  const dependencies: Record<string, unknown> = {
+    '@ibiz-template/vue3-components': { runApp },
+    '@ibiz-template/vue3-util': {
+      AppHooks: { appResorceInited: { tap: vi.fn() } },
+    },
+    'vue-text-format': {},
+    'vue-grid-layout': {},
+    './user-register': {},
+    './native-modeling-root': {},
+    './native-development-center': { nativeCentralStartupUrl },
+  };
+  new Function('require', 'window', 'exports', compiled)(
+    (name: string) => {
+      if (!Object.hasOwn(dependencies, name)) {
+        throw new Error(`Unexpected native host import: ${name}`);
+      }
+      return dependencies[name];
+    },
+    {
+      Environment: environment,
+      location: {
+        href: `${entry}${hash}`,
+        hash,
+        replace,
+      },
+    },
+    {},
+  );
+  return { runApp, replace, snapshots };
+}
+
+describe('native Central organization bootstrap', () => {
+  it.each([undefined, false, true])(
+    'requires the native organization catalog before runApp with existing flag=%j',
+    requireOrganizationContext => {
+      const fixture = startHost({
+        nativeModelApp: 'Central',
+        isLocalModel: true,
+        isSaaSMode: false,
+        requireOrganizationContext,
+      });
+      expect(fixture.runApp).toHaveBeenCalledOnce();
+      expect(fixture.snapshots).toEqual([{
+        nativeModelApp: 'Central',
+        isLocalModel: true,
+        isSaaSMode: false,
+        requireOrganizationContext: true,
+      }]);
+      expect(fixture.replace).not.toHaveBeenCalled();
+    },
+  );
+
+  it('retains a configured center while requiring the same native organization catalog', () => {
+    const fixture = startHost({
+      nativeModelApp: 'Central',
+      nativeDevelopmentCenterId: 'owned-center',
+    });
+    expect(fixture.snapshots[0].requireOrganizationContext).toBe(true);
+    expect(fixture.replace).toHaveBeenCalledWith(
+      nativeCentralStartupUrl(entry, 'owned-center'),
+    );
+  });
+
+  it.each([undefined, '', 'PLM', 'Other'])(
+    'does not change organization policy for a non-native host: %j',
+    nativeModelApp => {
+      const fixture = startHost({ nativeModelApp });
+      expect(fixture.snapshots).toEqual([{ nativeModelApp }]);
+      expect(fixture.replace).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([undefined, false, true])(
+    'preserves the configured ModelDesign organization policy: %j',
+    requireOrganizationContext => {
+      const fixture = startHost(
+        { nativeModelApp: 'ModelDesign', requireOrganizationContext },
+        '#/existing/deep/link',
+      );
+      expect(fixture.snapshots).toEqual([{
+        nativeModelApp: 'ModelDesign',
+        requireOrganizationContext,
+      }]);
+      expect(fixture.replace).not.toHaveBeenCalled();
+    },
+  );
 });
