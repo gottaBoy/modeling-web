@@ -141,9 +141,9 @@ async function save(): Promise<void> {
       body: JSON.stringify(document.value),
     });
     accept(saved);
+    address();
     message.value = { key: '已保存 · 版本 {revision}', params: { revision: saved.revision } };
     summaries.value = await request(base());
-    address();
   } catch (reason) {
     error.value = reason;
   } finally {
