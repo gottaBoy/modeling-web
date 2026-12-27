@@ -13,5 +13,10 @@ packages/node_modules/
 packages-latest/node_modules/
 source-build-deps/node_modules/
 
+# Local diagnostics and dependency trees are private workspace inputs.
+.artifacts/
+node_modules/
+local-plugins/**/node_modules/
+
 # Preserve original upstream repository metadata locally without committing it.
 .app-upstream.git/
